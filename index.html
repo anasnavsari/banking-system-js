@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Banking System </title>
+<style>
+  :root { --bg:#f5f7fb; --card:#fff; --accent:#0b1221; --muted:#6b7280; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--accent);padding:20px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:1100px;display:grid;grid-template-columns:360px 1fr;gap:20px}
+  .card{background:var(--card);padding:16px;border-radius:10px;box-shadow:0 6px 20px rgba(12,20,30,0.06)}
+  h1{margin:0 0 12px;font-size:20px}
+  label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+  input,select,button{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef6;margin-top:6px}
+  button{background:#111827;color:#fff;border:0;cursor:pointer}
+  .small{font-size:13px;color:var(--muted);margin-top:6px}
+  table{width:100%;border-collapse:collapse;margin-top:12px}
+  th,td{padding:8px;border-bottom:1px solid #eef4f8;text-align:left;font-size:13px}
+  th{color:var(--muted);font-weight:600}
+  .actions button{padding:6px 8px;margin-right:6px;font-size:12px}
+  @media (max-width:980px){.wrap{grid-template-columns:1fr}}
+  .msg{padding:10px;border-radius:8px;margin-top:8px}
+  .msg.ok{background:#ecfdf5;color:#065f46}
+  .msg.err{background:#fff1f2;color:#9f1239}
+  .topbar{display:flex;gap:8px;margin-bottom:8px}
+  .topbar button{flex:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Banking System</h1>
+
+    <div id="createSavingsSection">
+      <h3 style="margin:0">Create Savings Account</h3>
+      <label>Name</label>
+      <input id="s_name" />
+      <label>Initial Balance</label>
+      <input id="s_balance" type="number" step="0.01" />
+      <label>Interest Rate (%)</label>
+      <input id="s_rate" type="number" step="0.01" />
+      <button onclick="uiCreateSavings()">Create Savings</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <h3 style="margin:0">Create Current Account</h3>
+      <label>Name</label>
+      <input id="c_name" />
+      <label>Initial Balance</label>
+      <input id="c_balance" type="number" step="0.01" />
+      <label>Overdraft Limit</label>
+      <input id="c_limit" type="number" step="0.01" />
+      <button onclick="uiCreateCurrent()">Create Current</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <h3 style="margin:0">Selected Account Actions</h3>
+      <label>Account No</label>
+      <input id="sel_acc_left" />
+      <label>Action</label>
+      <select id="sel_action_left">
+        <option value="deposit">Deposit</option>
+        <option value="withdraw">Withdraw</option>
+      </select>
+      <label>Amount</label>
+      <input id="sel_amt_left" />
+      <button onclick="uiSelectedActionLeft()">Execute</button>
+    </div>
+
+    <div id="leftMsg"></div>
+  </div>
+
+  <div class="card">
+    <div class="topbar">
+      <button onclick="renderAccounts()">Refresh</button>
+      <button onclick="loadDemo()">Load Demo</button>
+      <button onclick="clearAll()">Clear All</button>
+    </div>
+
+    <input id="search" oninput="renderAccounts()" />
+    <table id="acctTable" aria-live="polite">
+      <thead><tr><th>#</th><th>Acc No</th><th>Name</th><th>Type</th><th>Balance</th><th>Details</th><th>Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <div style="margin-top:12px">
+      <h3 style="margin:0">Selected Account Actions (Right)</h3>
+      <label>Account No</label>
+      <input id="sel_acc" />
+      <label>Action</label>
+      <select id="sel_action">
+        <option value="deposit">Deposit</option>
+        <option value="withdraw">Withdraw</option>
+        <option value="interest">Calculate Interest</option>
+      </select>
+      <label>Amount or Months</label>
+      <input id="sel_amt" />
+      <button onclick="uiSelectedAction()">Execute</button>
+    </div>
+
+    <div id="rightMsg"></div>
+  </div>
+</div>
+
+<script>
+class BankAccount {
+  constructor(accountNumber, accountHolderName, balance = 0) {
+    this.accountNumber = accountNumber;
+    this.accountHolderName = accountHolderName;
+    this._balance = Number(balance) || 0;
+    this.type = "Base";
+  }
+  deposit(amount) {
+    amount = Number(amount);
+    if (!isFinite(amount) || amount <= 0) return { success:false, message:"Invalid deposit amount" };
+    this._balance = +(this._balance + amount).toFixed(2);
+    return { success:true, message:`Deposit successful. New balance: ${this._balance.toFixed(2)}` };
+  }
+  withdraw(amount) {
+    amount = Number(amount);
+    if (!isFinite(amount) || amount <= 0) return { success:false, message:"Invalid withdraw amount" };
+    if (amount > this._balance) return { success:false, message:"Not enough balance" };
+    this._balance = +(this._balance - amount).toFixed(2);
+    return { success:true, message:`Withdraw successful. New balance: ${this._balance.toFixed(2)}` };
+  }
+  getBalance() {
+    return +(this._balance).toFixed(2);
+  }
+  displayAccountInfo() {
+    return `Account No: ${this.accountNumber}\nName: ${this.accountHolderName}\nType: ${this.type}\nBalance: ${this.getBalance().toFixed(2)}`;
+  }
+  calculateInterest() {
+    return { success:false, message:"No interest for base account" };
+  }
+}
+
+class SavingsAccount extends BankAccount {
+  constructor(accountNumber, accountHolderName, balance = 0, interestRate = 0) {
+    super(accountNumber, accountHolderName, balance);
+    this.interestRate = Number(interestRate) || 0;
+    this.type = "Savings";
+  }
+  calculateInterest(addToBalance = false) {
+    const interest = this._balance * (this.interestRate / 100);
+    const interestFixed = +interest.toFixed(2);
+    if (addToBalance) {
+      this._balance = +(this._balance + interestFixed).toFixed(2);
+      return { success:true, message:`Interest ${interestFixed.toFixed(2)} added. New balance: ${this._balance.toFixed(2)}` };
+    }
+    return { success:true, message:`Interest: ${interestFixed.toFixed(2)}` };
+  }
+}
+
+class CurrentAccount extends BankAccount {
+  constructor(accountNumber, accountHolderName, balance = 0, overdraftLimit = 0) {
+    super(accountNumber, accountHolderName, balance);
+    this.overdraftLimit = Number(overdraftLimit) || 0;
+    this.type = "Current";
+  }
+  withdraw(amount) {
+    amount = Number(amount);
+    if (!isFinite(amount) || amount <= 0) return { success:false, message:"Invalid withdraw amount" };
+    if (amount > this._balance + this.overdraftLimit) return { success:false, message:"Overdraft limit exceeded" };
+    this._balance = +(this._balance - amount).toFixed(2);
+    return { success:true, message:`Withdraw successful. New balance: ${this._balance.toFixed(2)}` };
+  }
+  displayAccountInfo() {
+    return super.displayAccountInfo() + `\nOverdraft Limit: ${this.overdraftLimit.toFixed(2)}`;
+  }
+}
+
+class FixedDepositAccount extends SavingsAccount {
+  constructor(accountNumber, accountHolderName, balance = 0, interestRate = 0, durationInMonths = 0) {
+    super(accountNumber, accountHolderName, balance, interestRate);
+    this.durationInMonths = Number(durationInMonths) || 0;
+    this.type = "FixedDeposit";
+    this.createdAt = new Date();
+    this.maturityDate = new Date(this.createdAt);
+    this.maturityDate.setMonth(this.maturityDate.getMonth() + this.durationInMonths);
+    this.interestApplied = false;
+  }
+  calculateInterest(addToBalance = false) {
+    const months = this.durationInMonths;
+    if (months <= 0) return { success:false, message:"Invalid FD duration" };
+    const interest = this._balance * (this.interestRate / 100) * (months / 12);
+    const interestFixed = +interest.toFixed(2);
+    if (addToBalance) {
+      if (new Date() < this.maturityDate) return { success:false, message:"Cannot add interest before maturity" };
+      if (this.interestApplied) return { success:false, message:"Interest already applied on maturity" };
+      this._balance = +(this._balance + interestFixed).toFixed(2);
+      this.interestApplied = true;
+      return { success:true, message:`FD matured. Interest ${interestFixed.toFixed(2)} added. New balance: ${this._balance.toFixed(2)}` };
+    }
+    return { success:true, message:`FD interest at maturity: ${interestFixed.toFixed(2)} (matures on ${this.maturityDate.toLocaleDateString()})` };
+  }
+  withdraw(amount) {
+    if (new Date() < this.maturityDate) return { success:false, message:"Cannot withdraw before maturity" };
+    return super.withdraw(amount);
+  }
+  displayAccountInfo() {
+    return super.displayAccountInfo() + `\nDuration (months): ${this.durationInMonths}\nMaturity Date: ${this.maturityDate.toLocaleDateString()}`;
+  }
+}
+
+class Bank {
+  constructor() {
+    this.accounts = [];
+    this.next = 1;
+  }
+  createSavingsAccount(name, balance, rate) {
+    const acc = new SavingsAccount(this.next, name, balance, rate);
+    this.accounts.push(acc);
+    this.next++;
+    return acc;
+  }
+  createCurrentAccount(name, balance, overdraft) {
+    const acc = new CurrentAccount(this.next, name, balance, overdraft);
+    this.accounts.push(acc);
+    this.next++;
+    return acc;
+  }
+  createFixedDepositAccount(name, balance, rate, months) {
+    const acc = new FixedDepositAccount(this.next, name, balance, rate, months);
+    this.accounts.push(acc);
+    this.next++;
+    return acc;
+  }
+  findAccountByNumber(no) {
+    const n = Number(no);
+    return this.accounts.find(a => Number(a.accountNumber) === n) || null;
+  }
+  depositToAccount(no, amount) {
+    const acc = this.findAccountByNumber(no);
+    if (!acc) return { success:false, message:"Account not found" };
+    return acc.deposit(amount);
+  }
+  withdrawFromAccount(no, amount) {
+    const acc = this.findAccountByNumber(no);
+    if (!acc) return { success:false, message:"Account not found" };
+    return acc.withdraw(amount);
+  }
+  showAccountDetails(no) {
+    const acc = this.findAccountByNumber(no);
+    if (!acc) return { success:false, message:"Account not found" };
+    return { success:true, message:acc.displayAccountInfo() };
+  }
+  calculateAccountInterest(no, addToBalance = false, monthsForSavings = 0) {
+    const acc = this.findAccountByNumber(no);
+    if (!acc) return { success:false, message:"Account not found" };
+    if (acc.type === "Savings") {
+      return acc.calculateInterest(addToBalance);
+    }
+    if (acc.type === "FixedDeposit") {
+      return acc.calculateInterest(addToBalance);
+    }
+    return { success:false, message:"No interest for this account type" };
+  }
+  removeAccount(no) {
+    const n = Number(no);
+    const idx = this.accounts.findIndex(a => Number(a.accountNumber) === n);
+    if (idx === -1) return { success:false, message:"Account not found" };
+    this.accounts.splice(idx,1);
+    return { success:true, message:`Account ${no} deleted` };
+  }
+  clearAll() {
+    this.accounts = [];
+    this.next = 1;
+  }
+}
+
+const bank = new Bank();
+
+function showLeft(msg, ok=true) {
+  const el = document.getElementById("leftMsg");
+  if (el) {
+    el.innerHTML = `<div class="msg ${ok?'ok':'err'}">${escapeHtml(msg)}</div>`;
+    setTimeout(()=> el.innerHTML = '', 3000);
+  } else {
+    console.log(msg);
+  }
+}
+function showRight(msg, ok=true) {
+  const el = document.getElementById("rightMsg");
+  if (el) {
+    el.innerHTML = `<div class="msg ${ok?'ok':'err'}">${escapeHtml(msg)}</div>`;
+    setTimeout(()=> el.innerHTML = '', 3000);
+  } else {
+    console.log(msg);
+  }
+}
+function escapeHtml(s){return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
+
+function uiCreateSavings() {
+  const name = document.getElementById("s_name").value.trim();
+  const bal = parseFloat(document.getElementById("s_balance").value || 0);
+  const rate = parseFloat(document.getElementById("s_rate").value || 0);
+  if (!name) return showLeft("Name is required", false);
+  if (!isFinite(bal) || bal < 0) return showLeft("Invalid balance", false);
+  if (!isFinite(rate) || rate < 0) return showLeft("Invalid rate", false);
+  const acc = bank.createSavingsAccount(name, bal, rate);
+  showLeft(`Savings account created. Account No: ${acc.accountNumber}`);
+  document.getElementById("s_name").value=''; document.getElementById("s_balance").value=''; document.getElementById("s_rate").value='';
+  renderAccounts();
+}
+
+function uiCreateCurrent() {
+  const name = document.getElementById("c_name").value.trim();
+  const bal = parseFloat(document.getElementById("c_balance").value || 0);
+  const limit = parseFloat(document.getElementById("c_limit").value || 0);
+  if (!name) return showLeft("Name is required", false);
+  if (!isFinite(bal) || bal < 0) return showLeft("Invalid balance", false);
+  if (!isFinite(limit) || limit < 0) return showLeft("Invalid overdraft", false);
+  const acc = bank.createCurrentAccount(name, bal, limit);
+  showLeft(`Current account created. Account No: ${acc.accountNumber}`);
+  document.getElementById("c_name").value=''; document.getElementById("c_balance").value=''; document.getElementById("c_limit").value='';
+  renderAccounts();
+}
+
+function uiSelectedActionLeft() {
+  const no = document.getElementById("sel_acc_left").value.trim();
+  const action = document.getElementById("sel_action_left").value;
+  const amtRaw = document.getElementById("sel_amt_left").value;
+  if (!no) return showLeft("Enter account number", false);
+  if (action === "deposit") {
+    const amt = parseFloat(amtRaw || 0);
+    if (!isFinite(amt) || amt <= 0) return showLeft("Invalid amount", false);
+    const res = bank.depositToAccount(no, amt);
+    showLeft(res.message, res.success);
+  } else if (action === "withdraw") {
+    const amt = parseFloat(amtRaw || 0);
+    if (!isFinite(amt) || amt <= 0) return showLeft("Invalid amount", false);
+    const res = bank.withdrawFromAccount(no, amt);
+  showLeft(res.message, res.success);
+  }
+  renderAccounts();
+}
+
+function renderAccounts() {
+  const tbody = document.querySelector("#acctTable tbody");
+  if (!tbody) return; 
+  tbody.innerHTML = '';
+  const q = (document.getElementById("search").value || '').toLowerCase().trim();
+  const list = bank.accounts.filter(a => {
+    if (!q) return true;
+    return String(a.accountHolderName).toLowerCase().includes(q) || String(a.accountNumber).toLowerCase().includes(q) || String(a.type).toLowerCase().includes(q);
+  });
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted)">No accounts found</td></tr>';
+    return;
+  }
+  list.forEach((a, idx) => {
+    const tr = document.createElement("tr");
+    const details = a.type === "FixedDeposit" ? `Matures: ${new Date(a.maturityDate).toLocaleDateString()}` : (a.type === "Savings" ? `Rate: ${Number(a.interestRate).toFixed(2)}%` : `Overdraft: ${Number(a.overdraftLimit || 0).toFixed(2)}`);
+    tr.innerHTML = `<td>${idx+1}</td>
+      <td>${escapeHtml(a.accountNumber)}</td>
+      <td>${escapeHtml(a.accountHolderName)}</td>
+      <td>${escapeHtml(a.type)}</td>
+      <td>${Number(a.getBalance()).toFixed(2)}</td>
+      <td>${escapeHtml(details)}</td>
+      <td class="actions">
+        <button onclick="selectAcc(${a.accountNumber})" class="ghost">Select</button>
+        <button onclick="info(${a.accountNumber})" class="ghost">Info</button>
+        <button onclick="promptDeposit(${a.accountNumber})">Deposit</button>
+        <button onclick="promptWithdraw(${a.accountNumber})">Withdraw</button>
+        <button onclick="applyInterest(${a.accountNumber})">Interest</button>
+        <button onclick="deleteAcc(${a.accountNumber})" style="background:#ef4444">Delete</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function selectAcc(no) {
+  const el = document.getElementById("sel_acc");
+  if (el) el.value = no;
+  showRight(`Selected ${no}`);
+}
+
+function info(no) {
+  const res = bank.showAccountDetails(no);
+  if (!res.success) return showRight(res.message, false);
+  alert(res.message);
+}
+
+function promptDeposit(no) {
+  const v = prompt("Enter deposit amount:");
+  if (v === null) return;
+  const amt = parseFloat(v);
+  if (!isFinite(amt) || amt <= 0) return showRight("Invalid amount", false);
+  const res = bank.depositToAccount(no, amt);
+  showRight(res.message, res.success);
+  renderAccounts();
+}
+
+function promptWithdraw(no) {
+  const v = prompt("Enter withdraw amount:");
+  if (v === null) return;
+  const amt = parseFloat(v);
+  if (!isFinite(amt) || amt <= 0) return showRight("Invalid amount", false);
+  const res = bank.withdrawFromAccount(no, amt);
+  showRight(res.message, res.success);
+  renderAccounts();
+}
+
+function applyInterest(no) {
+  const acc = bank.findAccountByNumber(no);
+  if (!acc) return showRight("Account not found", false);
+  if (acc.type === "Savings") {
+    const v = prompt("Enter 'yes' to add interest to balance or leave blank to just view:");
+    const res = bank.calculateAccountInterest(no, v && v.toLowerCase() === 'yes');
+    showRight(res.message, res.success);
+  } else if (acc.type === "FixedDeposit") {
+    const v = prompt("Enter 'yes' to add interest if matured or leave blank to just view:");
+    const res = bank.calculateAccountInterest(no, v && v.toLowerCase() === 'yes');
+    showRight(res.message, res.success);
+  } else {
+    showRight("No interest for this account type", false);
+  }
+  renderAccounts();
+}
+
+function uiSelectedAction() {
+  const no = (document.getElementById("sel_acc") || {value:''}).value.trim();
+  const action = (document.getElementById("sel_action") || {}).value;
+  const amtRaw = (document.getElementById("sel_amt") || {}).value;
+  if (!no) return showRight("Enter account number", false);
+  if (action === "deposit") {
+    const amt = parseFloat(amtRaw || 0);
+    if (!isFinite(amt) || amt <= 0) return showRight("Invalid amount", false);
+    const res = bank.depositToAccount(no, amt);
+    showRight(res.message, res.success);
+  } else if (action === "withdraw") {
+    const amt = parseFloat(amtRaw || 0);
+    if (!isFinite(amt) || amt <= 0) return showRight("Invalid amount", false);
+    const res = bank.withdrawFromAccount(no, amt);
+    showRight(res.message, res.success);
+  } else if (action === "interest") {
+    const acc = bank.findAccountByNumber(no);
+    if (!acc) return showRight("Account not found", false);
+    if (acc.type === "Savings") {
+      const months = parseFloat(amtRaw || 0);
+      if (!isFinite(months) || months <= 0) {
+        const res = bank.calculateAccountInterest(no, false);
+        return showRight(res.message, res.success);
+      } else {
+        const interest = acc._balance * (acc.interestRate / 100) * (months / 12);
+        showRight(`Interest for ${months} month(s): ${interest.toFixed(2)}. Use account action to add interest.`, true);
+      }
+    } else if (acc.type === "FixedDeposit") {
+      const add = (amtRaw || '').toLowerCase() === 'add';
+      const res = bank.calculateAccountInterest(no, add);
+      showRight(res.message, res.success);
+    } else {
+      showRight("No interest for this account type", false);
+    }
+  }
+  renderAccounts();
+}
+
+function deleteAcc(no) {
+  if (!confirm(`Delete account ${no}?`)) return;
+  const res = bank.removeAccount(no);
+  showRight(res.message, res.success);
+  renderAccounts();
+}
+
+function loadDemo() {
+  bank.createSavingsAccount("Anita Sharma", 1200, 4.5);
+  bank.createCurrentAccount("Rahul Patel", 500, 1000);
+  bank.createFixedDepositAccount("Sunita Rao", 10000, 6, 12);
+  showRight("Demo accounts loaded");
+  renderAccounts();
+}
+
+function clearAll() {
+  if (!confirm("Clear all accounts?")) return;
+  bank.clearAll();
+  renderAccounts();
+  showRight("All data cleared");
+}
+
+renderAccounts();
+</script>
+</body>
+</html>
